@@ -16,13 +16,14 @@ h1{font-size:23px;margin:0;font-weight:750}h2{font-size:17px;margin:0 0 14px;col
 button,.filebtn{border:0;border-radius:8px;padding:10px 14px;background:var(--blue);color:#fff;font-size:14px;cursor:pointer;font-weight:650;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
 button:hover,.filebtn:hover{filter:brightness(.95)}button.secondary,.filebtn.secondary{background:#eaf1f7;color:#24445f}button.danger{background:#fff0f0;color:#b53e3e;border:1px solid #f2d2d2}button.ghost{background:transparent;color:#34536d;border:1px solid var(--line)}
 button.cam-active{background:var(--red);color:#fff}
+button.muted-btn{background:#f1f5f9;color:#64748b;border:1px solid #cbd5e1}
 input,select{font:inherit;border:1px solid #cbd8e3;border-radius:8px;padding:10px 11px;background:white;color:var(--ink);min-width:0}
 input:focus,select:focus{outline:2px solid #b8d8f1;border-color:#5b9ccc}
 input[type=file]{display:none}.actions{display:flex;gap:8px;flex-wrap:wrap}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
 .stat{background:white;border:1px solid var(--line);border-radius:12px;padding:15px 17px}
 .stat .label{font-size:12px;color:var(--muted)}.stat .num{font-size:27px;font-weight:750;margin-top:5px;color:var(--navy);font-variant-numeric:tabular-nums}
-.scanrow{display:grid;grid-template-columns:1fr auto auto;gap:10px}.scanrow input{font-size:20px;padding:15px 14px;letter-spacing:.5px}
+.scanrow{display:grid;grid-template-columns:1fr auto auto auto;gap:10px}.scanrow input{font-size:20px;padding:15px 14px;letter-spacing:.5px}
 .scanhint{font-size:12px;color:var(--muted);margin-top:8px}
 .camera-box{display:none;margin-top:14px;background:#101c28;border-radius:10px;padding:12px;text-align:center}
 .camera-box.open{display:block}
@@ -74,10 +75,10 @@ footer{text-align:center;color:#91a0ad;font-size:11px;padding:12px}
       <input id="barcodeInput" autocomplete="off" placeholder="請掃描設備條碼，或輸入設備編號後按 Enter" autofocus>
       <button id="scanBtn">確認刷讀</button>
       <button class="secondary" id="camBtn" type="button">📷 手機相機掃描</button>
+      <button class="secondary" id="soundBtn" type="button">🔊 音效：開</button>
     </div>
-    <div class="scanhint">支援手機相機鏡頭掃描、USB／藍牙條碼掃描器，或手動輸入設備編號。</div>
+    <div class="scanhint">支援手機相機鏡頭掃描、USB／藍牙條碼掃描器，或手動輸入設備編號；刷讀成功會發出雙音提示。</div>
 
-    <!-- 手機相機預覽區 -->
     <div class="camera-box" id="cameraBox">
       <div id="reader"></div>
       <div class="camera-tip" id="cameraTip">請將設備條碼對準畫面中央框線（支援一維條碼與 QR Code）</div>
@@ -101,7 +102,7 @@ footer{text-align:center;color:#91a0ad;font-size:11px;padding:12px}
     <div class="sectionhead"><h2 style="margin:0">部門回收統計</h2><span class="small">依目前匯入的設備清冊統計</span></div>
     <div class="tablewrap"><table style="min-width:500px"><thead><tr><th>部門</th><th>設備總數</th><th>已收回</th><th>未收回</th><th>回收率</th></tr></thead><tbody id="deptRows"><tr><td colspan="5" class="muted">尚無資料</td></tr></tbody></table></div>
   </section>
-  <div class="note"><b>多人共用方式：</b>每位同仁先匯入相同版本的設備清冊，各自刷讀後按「匯出共用合併檔」，將 JSON 檔傳給彙整人員。彙整人員匯入其他人的 JSON 檔即可合併紀錄。系統以設備編號識別設備，保留各筆刷讀歷程；任何一筆有效刷讀即列為已收回。<br><b>手機掃描說明：</b>手機瀏覽器基於安全性規定，網頁需透過 <b>HTTPS 網址</b>開啟才能啟用相機鏡頭；若直接雙擊本機檔案開啟，鏡頭權限可能會被瀏覽器阻擋。</div>
+  <div class="note"><b>多人共用方式：</b>每位同仁先匯入相同版本的設備清冊，各自刷讀後按「匯出共用合併檔」，將 JSON 檔傳給彙整人員。彙整人員匯入其他人的 JSON 檔即可合併紀錄。系統以設備編號識別設備，保留各筆刷讀歷程；任何一筆有效刷讀即列為已收回。<br><b>手機掃描與音效說明：</b>手機瀏覽器基於安全性規定，網頁需透過 <b>HTTPS 網址</b>開啟才能啟用相機鏡頭；若手機刷讀時未聽見聲音，請確認手機未開靜音並點擊一次畫面或「音效」按鈕喚醒音訊。</div>
   <footer>設備條碼回收檢核系統｜單機 HTML 版本</footer>
 </div>
 
@@ -113,6 +114,8 @@ footer{text-align:center;color:#91a0ad;font-size:11px;padding:12px}
 const $=id=>document.getElementById(id);
 const STORE='equipmentReturnChecker_v1';
 let devices=[], logs=[], sourceInfo={name:'',date:''}, operator=localStorage.getItem('equipmentOperator')||'';
+let soundEnabled = localStorage.getItem('equipmentSoundEnabled') !== 'false';
+let audioCtx = null;
 
 // 相機掃描狀態變數
 let html5QrCode = null;
@@ -120,7 +123,7 @@ let isCameraOpen = false;
 let lastScannedCode = '';
 let lastScannedTime = 0;
 
-function save(){try{localStorage.setItem(STORE,JSON.stringify({devices,logs,sourceInfo,operator}));localStorage.setItem('equipmentOperator',operator)}catch(e){alert('本機儲存空間不足，請先匯出合併檔備份。')}}
+function save(){try{localStorage.setItem(STORE,JSON.stringify({devices,logs,sourceInfo,operator}));localStorage.setItem('equipmentOperator',operator);localStorage.setItem('equipmentSoundEnabled',String(soundEnabled))}catch(e){alert('本機儲存空間不足，請先匯出合併檔備份。')}}
 function load(){try{const d=JSON.parse(localStorage.getItem(STORE)||'{}');devices=Array.isArray(d.devices)?d.devices:[];logs=Array.isArray(d.logs)?d.logs:[];sourceInfo=d.sourceInfo||sourceInfo;operator=d.operator||operator}catch(e){}}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function norm(s){return String(s??'').trim().replace(/\s+/g,'').toUpperCase()}
@@ -143,7 +146,55 @@ function readFile(file,callback){
  if(/\.csv$/i.test(file.name)){reader.onload=()=>{let text=reader.result;let lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(x=>x.trim());const delimiter=(lines[0].match(/;/g)||[]).length>(lines[0].match(/,/g)||[]).length?';':',';const rows=lines.map(line=>{let out=[],v='',q=false;for(let i=0;i<line.length;i++){let c=line[i];if(c==='"'&&line[i+1]==='"'&&q){v+='"';i++}else if(c==='"')q=!q;else if(c===delimiter&&!q){out.push(v);v=''}else v+=c}out.push(v);return out});callback(rows)};reader.readAsText(file,'UTF-8')}
  else {reader.onload=()=>{if(!window.XLSX){alert('Excel 匯入需要網路載入試算表元件。也可先將來源檔另存為 CSV 再匯入。');return}try{const wb=XLSX.read(reader.result,{type:'array'});const ws=wb.Sheets[wb.SheetNames[0]];callback(XLSX.utils.sheet_to_json(ws,{header:1,defval:''}))}catch(e){alert('無法解析 Excel：'+e.message)}};reader.readAsArrayBuffer(file)}
 }
-function play(type){try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const c=new C(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.type='sine';o.frequency.value=type==='ok'?880:type==='dup'?520:220;g.gain.setValueAtTime(.0001,c.currentTime);g.gain.exponentialRampToValueAtTime(.16,c.currentTime+.015);g.gain.exponentialRampToValueAtTime(.0001,c.currentTime+(type==='ok'?.22:.35));o.start();o.stop(c.currentTime+.37);o.onended=()=>c.close()}catch(e){}}
+
+function getAudioContext(){
+ const C=window.AudioContext||window.webkitAudioContext;
+ if(!C)return null;
+ if(!audioCtx) audioCtx=new C();
+ if(audioCtx.state==='suspended') audioCtx.resume().catch(()=>{});
+ return audioCtx;
+}
+
+function playTone(ctx, freq, startOffset, duration, peakGain=0.25, waveType='triangle'){
+ const o=ctx.createOscillator();
+ const g=ctx.createGain();
+ o.connect(g);
+ g.connect(ctx.destination);
+ o.type=waveType;
+ o.frequency.setValueAtTime(freq, ctx.currentTime + startOffset);
+ g.gain.setValueAtTime(0.0001, ctx.currentTime + startOffset);
+ g.gain.exponentialRampToValueAtTime(peakGain, ctx.currentTime + startOffset + 0.012);
+ g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + startOffset + duration);
+ o.start(ctx.currentTime + startOffset);
+ o.stop(ctx.currentTime + startOffset + duration + 0.02);
+}
+
+// 刷讀提示音：ok 為清脆雙音（叮-咚），dup 為警示雙短音，bad 為低音錯誤提示
+function play(type){
+ if(!soundEnabled)return;
+ try{
+   const ctx=getAudioContext();
+   if(!ctx)return;
+   if(type==='ok'){
+     playTone(ctx, 987.77, 0, 0.11, 0.28, 'triangle');
+     playTone(ctx, 1318.51, 0.12, 0.18, 0.30, 'triangle');
+   }else if(type==='dup'){
+     playTone(ctx, 587.33, 0, 0.11, 0.24, 'sine');
+     playTone(ctx, 523.25, 0.13, 0.14, 0.24, 'sine');
+   }else{
+     playTone(ctx, 220, 0, 0.28, 0.28, 'sawtooth');
+   }
+ }catch(e){}
+}
+
+function updateSoundButton(){
+ const btn=$('soundBtn');
+ if(!btn)return;
+ btn.textContent = soundEnabled ? '🔊 音效：開' : '🔇 音效：關';
+ btn.classList.toggle('muted-btn', !soundEnabled);
+ btn.classList.toggle('secondary', soundEnabled);
+}
+
 function isReturned(id){return logs.some(x=>norm(x.deviceId)===norm(id)&&!x.deleted)}
 function latest(id){return logs.filter(x=>norm(x.deviceId)===norm(id)&&!x.deleted).sort((a,b)=>b.time.localeCompare(a.time))[0]}
 function showResult(type,title,device,extra=''){
@@ -164,6 +215,7 @@ function scan(customCode, scanSource='本機刷讀'){
 
 // 開關手機相機掃描功能
 async function toggleCamera(){
+ getAudioContext();
  const camBtn = $('camBtn');
  const cameraBox = $('cameraBox');
  const cameraTip = $('cameraTip');
@@ -205,7 +257,6 @@ async function toggleCamera(){
      },
      (decodedText) => {
        const now = Date.now();
-       // 同一條碼 2 秒內不重複觸發提示音
        if(norm(decodedText) === lastScannedCode && (now - lastScannedTime) < 2000) return;
        lastScannedCode = norm(decodedText);
        lastScannedTime = now;
@@ -252,14 +303,23 @@ function exportExcel(){if(!devices.length){alert('請先匯入設備來源資料
 $('sourceFile').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;readFile(f,rows=>{try{const next=parseRows(rows);if(devices.length&&!confirm('匯入新來源清冊將以新清冊取代目前設備清單，但保留既有刷讀紀錄。是否繼續？'))return;devices=next;sourceInfo={name:f.name,date:f.lastModified?new Date(f.lastModified).toLocaleDateString()+'（檔案修改日期）':new Date().toLocaleDateString()+'（匯入日期）'};save();render();alert('匯入成功，共 '+devices.length+' 筆設備。')}catch(err){alert(err.message)}e.target.value=''});});
 $('mergeFile').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const pkg=JSON.parse(r.result);if(pkg.format!=='equipment-return-merge'||!Array.isArray(pkg.logs)||!Array.isArray(pkg.devices))throw Error('不是本系統匯出的有效合併檔。');if(!devices.length)devices=pkg.devices;else{const m=new Map(devices.map(d=>[norm(d.id),d]));pkg.devices.forEach(d=>{if(!m.has(norm(d.id)))m.set(norm(d.id),d)});devices=[...m.values()]}
  const known=new Set(logs.map(l=>l.logId));let added=0;pkg.logs.forEach(l=>{if(!known.has(l.logId)){logs.push(l);added++}});sourceInfo=sourceInfo.name?sourceInfo:(pkg.sourceInfo||sourceInfo);save();render();alert('合併完成！新增 '+added+' 筆刷讀紀錄。設備清單共 '+devices.length+' 筆。')}catch(err){alert('合併失敗：'+err.message)}e.target.value=''};r.readAsText(f,'UTF-8')});
-$('scanBtn').addEventListener('click',()=>scan());
+$('scanBtn').addEventListener('click',()=>{getAudioContext();scan()});
 $('camBtn').addEventListener('click',toggleCamera);
-$('barcodeInput').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();scan()}});
+$('soundBtn').addEventListener('click',()=>{
+ soundEnabled=!soundEnabled;
+ updateSoundButton();
+ save();
+ if(soundEnabled){
+   getAudioContext();
+   playTone(getAudioContext(), 1046.5, 0, 0.12, 0.22, 'triangle');
+ }
+});
+$('barcodeInput').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();getAudioContext();scan()}});
 $('deviceRows').addEventListener('click',e=>{const b=e.target.closest('[data-delete]');if(b)deleteLog(b.dataset.delete)});
 ['deptFilter','statusFilter','searchInput'].forEach(id=>$(id).addEventListener(id==='searchInput'?'input':'change',render));
 $('clearFilters').addEventListener('click',()=>{$('deptFilter').value='';$('statusFilter').value='all';$('searchInput').value='';render()});
 $('exportMerge').addEventListener('click',exportMerge);$('exportExcel').addEventListener('click',exportExcel);
-load();render();$('barcodeInput').focus();
+load();updateSoundButton();render();$('barcodeInput').focus();
 })();
 </script>
 </body>
