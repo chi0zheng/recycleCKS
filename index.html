@@ -13,16 +13,22 @@ header .sub{opacity:.8;font-size:13px;margin-top:5px}.wrap{max-width:1440px;marg
 .panel{background:white;border:1px solid var(--line);border-radius:13px;padding:18px;margin-bottom:16px;box-shadow:0 3px 12px #1739570a}
 h1{font-size:23px;margin:0;font-weight:750}h2{font-size:17px;margin:0 0 14px;color:var(--navy)}
 .small{font-size:12px;color:var(--muted)}.muted{color:var(--muted)}
-button,.filebtn{border:0;border-radius:8px;padding:10px 14px;background:var(--blue);color:#fff;font-size:14px;cursor:pointer;font-weight:650;display:inline-flex;align-items:center;gap:7px}
+button,.filebtn{border:0;border-radius:8px;padding:10px 14px;background:var(--blue);color:#fff;font-size:14px;cursor:pointer;font-weight:650;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
 button:hover,.filebtn:hover{filter:brightness(.95)}button.secondary,.filebtn.secondary{background:#eaf1f7;color:#24445f}button.danger{background:#fff0f0;color:#b53e3e;border:1px solid #f2d2d2}button.ghost{background:transparent;color:#34536d;border:1px solid var(--line)}
+button.cam-active{background:var(--red);color:#fff}
 input,select{font:inherit;border:1px solid #cbd8e3;border-radius:8px;padding:10px 11px;background:white;color:var(--ink);min-width:0}
 input:focus,select:focus{outline:2px solid #b8d8f1;border-color:#5b9ccc}
 input[type=file]{display:none}.actions{display:flex;gap:8px;flex-wrap:wrap}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
 .stat{background:white;border:1px solid var(--line);border-radius:12px;padding:15px 17px}
 .stat .label{font-size:12px;color:var(--muted)}.stat .num{font-size:27px;font-weight:750;margin-top:5px;color:var(--navy);font-variant-numeric:tabular-nums}
-.scanrow{display:grid;grid-template-columns:1fr auto;gap:10px}.scanrow input{font-size:20px;padding:15px 14px;letter-spacing:.5px}
+.scanrow{display:grid;grid-template-columns:1fr auto auto;gap:10px}.scanrow input{font-size:20px;padding:15px 14px;letter-spacing:.5px}
 .scanhint{font-size:12px;color:var(--muted);margin-top:8px}
+.camera-box{display:none;margin-top:14px;background:#101c28;border-radius:10px;padding:12px;text-align:center}
+.camera-box.open{display:block}
+#reader{max-width:480px;margin:0 auto;border-radius:8px;overflow:hidden}
+#reader video{border-radius:8px}
+.camera-tip{color:#cbd8e3;font-size:12px;margin-top:8px}
 .result{margin-top:14px;border-radius:10px;padding:14px 16px;display:none}.result.good{display:block;background:#eaf7f1;border:1px solid #c8e9d9}.result.bad{display:block;background:#fff1f0;border:1px solid #f1d0ce}.result.warn{display:block;background:#fff7e9;border:1px solid #f0dfbd}
 .result strong{font-size:17px}.resultgrid{display:flex;gap:24px;flex-wrap:wrap;margin-top:8px;font-size:13px}
 .toolbar{display:flex;gap:9px;flex-wrap:wrap;align-items:center}.toolbar input{flex:1;min-width:180px}
@@ -33,11 +39,17 @@ th,td{padding:11px 12px;border-bottom:1px solid #e8eef3}tbody tr:last-child td{b
 .sectionhead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .note{background:#f3f7fb;border-radius:8px;padding:11px 13px;font-size:12px;color:#536b80;line-height:1.7}
 footer{text-align:center;color:#91a0ad;font-size:11px;padding:12px}
-@media(max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}.scanrow{grid-template-columns:1fr}.scanrow button{justify-content:center}.wrap{padding:0 12px;margin:14px auto}.panel{padding:14px}header{padding:18px 16px}h1{font-size:20px}}
+@media(max-width:760px){
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .scanrow{grid-template-columns:1fr 1fr}
+  .scanrow input{grid-column:1 / -1;font-size:18px;padding:13px 12px}
+  .scanrow button{justify-content:center}
+  .wrap{padding:0 12px;margin:14px auto}.panel{padding:14px}header{padding:18px 16px}h1{font-size:20px}
+}
 </style>
 </head>
 <body>
-<header><h1>設備條碼回收檢核系統</h1><div class="sub">Equipment Barcode Return Verification · 本機資料管理／多人檔案合併</div></header>
+<header><h1>大盤設備回收檢核</h1><div class="sub">Equipment Barcode Return Verification · 本機資料管理／多人檔案合併／手機相機掃描</div></header>
 <div class="wrap">
   <div class="topline">
     <div><b id="sourceStatus">尚未匯入設備來源資料</b><div class="small" id="sourceMeta">請先匯入設備清冊，再開始刷讀條碼。</div></div>
@@ -58,8 +70,19 @@ footer{text-align:center;color:#91a0ad;font-size:11px;padding:12px}
 
   <section class="panel">
     <h2>條碼刷讀</h2>
-    <div class="scanrow"><input id="barcodeInput" autocomplete="off" placeholder="請掃描設備條碼，或輸入設備編號後按 Enter" autofocus><button id="scanBtn">確認刷讀</button></div>
-    <div class="scanhint">支援一般 USB／藍牙條碼掃描器（掃描器需設定讀取後送出 Enter）。每次刷讀後會自動清空並重新聚焦。</div>
+    <div class="scanrow">
+      <input id="barcodeInput" autocomplete="off" placeholder="請掃描設備條碼，或輸入設備編號後按 Enter" autofocus>
+      <button id="scanBtn">確認刷讀</button>
+      <button class="secondary" id="camBtn" type="button">📷 手機相機掃描</button>
+    </div>
+    <div class="scanhint">支援手機相機鏡頭掃描、USB／藍牙條碼掃描器，或手動輸入設備編號。</div>
+
+    <!-- 手機相機預覽區 -->
+    <div class="camera-box" id="cameraBox">
+      <div id="reader"></div>
+      <div class="camera-tip" id="cameraTip">請將設備條碼對準畫面中央框線（支援一維條碼與 QR Code）</div>
+    </div>
+
     <div class="result" id="scanResult" aria-live="polite"></div>
   </section>
 
@@ -78,16 +101,25 @@ footer{text-align:center;color:#91a0ad;font-size:11px;padding:12px}
     <div class="sectionhead"><h2 style="margin:0">部門回收統計</h2><span class="small">依目前匯入的設備清冊統計</span></div>
     <div class="tablewrap"><table style="min-width:500px"><thead><tr><th>部門</th><th>設備總數</th><th>已收回</th><th>未收回</th><th>回收率</th></tr></thead><tbody id="deptRows"><tr><td colspan="5" class="muted">尚無資料</td></tr></tbody></table></div>
   </section>
-  <div class="note"><b>多人共用方式：</b>每位同仁先匯入相同版本的設備清冊，各自刷讀後按「匯出共用合併檔」，將 JSON 檔傳給彙整人員。彙整人員匯入其他人的 JSON 檔即可合併紀錄。系統以設備編號識別設備，保留各筆刷讀歷程；任何一筆有效刷讀即列為已收回。<br><b>資料保存：</b>本系統資料預設保存在目前瀏覽器的本機儲存空間。不同電腦／瀏覽器不會自動同步，請使用共用合併檔交換資料。請勿清除瀏覽器資料，以免本機紀錄遺失。</div>
+  <div class="note"><b>多人共用方式：</b>每位同仁先匯入相同版本的設備清冊，各自刷讀後按「匯出共用合併檔」，將 JSON 檔傳給彙整人員。彙整人員匯入其他人的 JSON 檔即可合併紀錄。系統以設備編號識別設備，保留各筆刷讀歷程；任何一筆有效刷讀即列為已收回。<br><b>手機掃描說明：</b>手機瀏覽器基於安全性規定，網頁需透過 <b>HTTPS 網址</b>開啟才能啟用相機鏡頭；若直接雙擊本機檔案開啟，鏡頭權限可能會被瀏覽器阻擋。</div>
   <footer>設備條碼回收檢核系統｜單機 HTML 版本</footer>
 </div>
+
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script>
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
 const STORE='equipmentReturnChecker_v1';
 let devices=[], logs=[], sourceInfo={name:'',date:''}, operator=localStorage.getItem('equipmentOperator')||'';
+
+// 相機掃描狀態變數
+let html5QrCode = null;
+let isCameraOpen = false;
+let lastScannedCode = '';
+let lastScannedTime = 0;
+
 function save(){try{localStorage.setItem(STORE,JSON.stringify({devices,logs,sourceInfo,operator}));localStorage.setItem('equipmentOperator',operator)}catch(e){alert('本機儲存空間不足，請先匯出合併檔備份。')}}
 function load(){try{const d=JSON.parse(localStorage.getItem(STORE)||'{}');devices=Array.isArray(d.devices)?d.devices:[];logs=Array.isArray(d.logs)?d.logs:[];sourceInfo=d.sourceInfo||sourceInfo;operator=d.operator||operator}catch(e){}}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -118,11 +150,82 @@ function showResult(type,title,device,extra=''){
  const el=$('scanResult');el.className='result '+type;
  el.innerHTML='<strong>'+esc(title)+'</strong>'+(device?'<div class="resultgrid"><span>設備編號：<b>'+esc(device.id)+'</b></span><span>設備種類：'+esc(device.kind)+'</span><span>部門：'+esc(device.dept)+'</span></div>':'')+(extra?'<div style="margin-top:7px;font-size:13px">'+esc(extra)+'</div>':'');
 }
-function scan(){const raw=$('barcodeInput').value.trim();if(!raw)return;const key=norm(raw),d=devices.find(x=>norm(x.id)===key);
+function scan(customCode, scanSource='本機刷讀'){
+ const raw = (typeof customCode === 'string' ? customCode : $('barcodeInput').value).trim();
+ if(!raw)return;
+ const key=norm(raw),d=devices.find(x=>norm(x.id)===key);
  if(!d){play('bad');showResult('bad','查無此設備：'+raw,null,'請確認條碼是否正確，或檢查來源設備清冊是否包含此設備。')}
  else if(isReturned(d.id)){play('dup');const l=latest(d.id);showResult('warn','此設備已收回（重複刷讀）',d,'最近刷讀：'+(l?new Date(l.time).toLocaleString():'')+'；未新增重複紀錄。')}
- else {const entry={logId:'L'+Date.now().toString(36)+Math.random().toString(36).slice(2,7),deviceId:d.id,kind:d.kind,dept:d.dept,time:new Date().toISOString(),operator:operator||'未設定',source:'本機刷讀',deleted:false};logs.push(entry);save();play('ok');showResult('good','收回成功！',d,'刷讀時間：'+new Date(entry.time).toLocaleString()+'｜刷讀人：'+entry.operator)}
- $('barcodeInput').value='';render();$('barcodeInput').focus()}
+ else {const entry={logId:'L'+Date.now().toString(36)+Math.random().toString(36).slice(2,7),deviceId:d.id,kind:d.kind,dept:d.dept,time:new Date().toISOString(),operator:operator||'未設定',source:scanSource,deleted:false};logs.push(entry);save();play('ok');showResult('good','收回成功！',d,'刷讀時間：'+new Date(entry.time).toLocaleString()+'｜來源：'+scanSource)}
+ $('barcodeInput').value='';
+ render();
+ if(!isCameraOpen) $('barcodeInput').focus();
+}
+
+// 開關手機相機掃描功能
+async function toggleCamera(){
+ const camBtn = $('camBtn');
+ const cameraBox = $('cameraBox');
+ const cameraTip = $('cameraTip');
+
+ if(isCameraOpen){
+   if(html5QrCode){
+     try{ await html5QrCode.stop(); html5QrCode.clear(); }catch(e){}
+   }
+   isCameraOpen = false;
+   cameraBox.classList.remove('open');
+   camBtn.textContent = '📷 手機相機掃描';
+   camBtn.classList.remove('cam-active');
+   camBtn.classList.add('secondary');
+   return;
+ }
+
+ if(!window.Html5Qrcode){
+   alert('條碼掃描元件尚未載入完成，請確認網路連線是否正常後重試。');
+   return;
+ }
+
+ cameraBox.classList.add('open');
+ cameraTip.textContent = '正在啟動相機，請允許瀏覽器存取鏡頭...';
+ camBtn.textContent = '✕ 關閉相機';
+ camBtn.classList.remove('secondary');
+ camBtn.classList.add('cam-active');
+
+ try{
+   if(!html5QrCode) html5QrCode = new Html5Qrcode('reader');
+   await html5QrCode.start(
+     { facingMode: 'environment' },
+     {
+       fps: 10,
+       qrbox: function(viewfinderWidth, viewfinderHeight){
+         const width = Math.min(Math.floor(viewfinderWidth * 0.85), 340);
+         const height = Math.min(Math.floor(viewfinderHeight * 0.45), 140);
+         return { width: Math.max(width, 200), height: Math.max(height, 90) };
+       }
+     },
+     (decodedText) => {
+       const now = Date.now();
+       // 同一條碼 2 秒內不重複觸發提示音
+       if(norm(decodedText) === lastScannedCode && (now - lastScannedTime) < 2000) return;
+       lastScannedCode = norm(decodedText);
+       lastScannedTime = now;
+       if(navigator.vibrate) navigator.vibrate(100);
+       scan(decodedText, '手機相機掃描');
+     },
+     () => {}
+   );
+   isCameraOpen = true;
+   cameraTip.textContent = '請將設備條碼對準中央橫框（支援 Code128、Code39、QR Code）';
+ }catch(err){
+   isCameraOpen = false;
+   cameraBox.classList.remove('open');
+   camBtn.textContent = '📷 手機相機掃描';
+   camBtn.classList.remove('cam-active');
+   camBtn.classList.add('secondary');
+   alert('無法開啟相機：' + (err?.message || err) + '\n\n請確認：\n1. 已允許瀏覽器使用相機權限\n2. 網頁是透過 HTTPS 安全網址開啟（直接點開本機 HTML 檔案會被手機瀏覽器限制相機）');
+ }
+}
+
 function render(){
  const returned=devices.filter(d=>isReturned(d.id)).length,total=devices.length;
  $('totalNum').textContent=total;$('returnedNum').textContent=returned;$('pendingNum').textContent=total-returned;$('rateNum').textContent=(total?Math.round(returned/total*100):0)+'%';
@@ -132,7 +235,7 @@ function render(){
  const q=norm($('searchInput').value),dept=sel.value,status=$('statusFilter').value;
  const filtered=devices.filter(d=>(!dept||d.dept===dept)&&(!q||[d.id,d.kind,d.dept].some(v=>norm(v).includes(q)))&&(status==='all'||(status==='returned'?isReturned(d.id):!isReturned(d.id))));
  $('listCount').textContent=filtered.length+' / '+total+' 筆設備';
- $('deviceRows').innerHTML=filtered.length?filtered.map(d=>{const r=isReturned(d.id),l=latest(d.id);return '<tr><td><b>'+esc(d.id)+'</b></td><td>'+esc(d.kind)+'</td><td>'+esc(d.dept)+'</td><td><span class="pill '+(r?'yes':'no')+'">'+(r?'已收回':'未收回')+'</span></td><td>'+(l?esc(new Date(l.time).toLocaleString()):'—')+'</td><td>'+(l?esc(l.operator):'—')+'</td><td>'+(r?'<button class="danger" style="padding:6px 9px" data-delete="'+esc(l.logId)+'">刪除刷讀</button>':'—')+'</td></tr>'}).join(''):'<tr><td colspan="7" class="muted">沒有符合條件的設備</td></tr>';
+ $('deviceRows').innerHTML=filtered.length?filtered.map(d=>{const r=isReturned(d.id),l=latest(d.id);return '<tr><td><b>'+esc(d.id)+'</b></td><td>'+esc(d.kind)+'</td><td>'+esc(d.dept)+'</td><td><span class="pill '+(r?'yes':'no')+'">'+(r?'已收回':'未收回')+'</span></td><td>'+(l?esc(new Date(l.time).toLocaleString()):'—')+'</td><td>'+(l?esc(l.operator+'（'+l.source+'）'):'—')+'</td><td>'+(r?'<button class="danger" style="padding:6px 9px" data-delete="'+esc(l.logId)+'">刪除刷讀</button>':'—')+'</td></tr>'}).join(''):'<tr><td colspan="7" class="muted">沒有符合條件的設備</td></tr>';
  const stats=depts.map(dept=>{const arr=devices.filter(d=>(d.dept||'未設定部門')===dept),r=arr.filter(d=>isReturned(d.id)).length;return {dept,total:arr.length,r,p:arr.length?Math.round(r/arr.length*100):0}});
  $('deptRows').innerHTML=stats.length?stats.map(s=>'<tr><td>'+esc(s.dept)+'</td><td>'+s.total+'</td><td>'+s.r+'</td><td>'+(s.total-s.r)+'</td><td>'+s.p+'%</td></tr>').join(''):'<tr><td colspan="5" class="muted">尚無資料</td></tr>';
 }
@@ -149,7 +252,9 @@ function exportExcel(){if(!devices.length){alert('請先匯入設備來源資料
 $('sourceFile').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;readFile(f,rows=>{try{const next=parseRows(rows);if(devices.length&&!confirm('匯入新來源清冊將以新清冊取代目前設備清單，但保留既有刷讀紀錄。是否繼續？'))return;devices=next;sourceInfo={name:f.name,date:f.lastModified?new Date(f.lastModified).toLocaleDateString()+'（檔案修改日期）':new Date().toLocaleDateString()+'（匯入日期）'};save();render();alert('匯入成功，共 '+devices.length+' 筆設備。')}catch(err){alert(err.message)}e.target.value=''});});
 $('mergeFile').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const pkg=JSON.parse(r.result);if(pkg.format!=='equipment-return-merge'||!Array.isArray(pkg.logs)||!Array.isArray(pkg.devices))throw Error('不是本系統匯出的有效合併檔。');if(!devices.length)devices=pkg.devices;else{const m=new Map(devices.map(d=>[norm(d.id),d]));pkg.devices.forEach(d=>{if(!m.has(norm(d.id)))m.set(norm(d.id),d)});devices=[...m.values()]}
  const known=new Set(logs.map(l=>l.logId));let added=0;pkg.logs.forEach(l=>{if(!known.has(l.logId)){logs.push(l);added++}});sourceInfo=sourceInfo.name?sourceInfo:(pkg.sourceInfo||sourceInfo);save();render();alert('合併完成！新增 '+added+' 筆刷讀紀錄。設備清單共 '+devices.length+' 筆。')}catch(err){alert('合併失敗：'+err.message)}e.target.value=''};r.readAsText(f,'UTF-8')});
-$('scanBtn').addEventListener('click',scan);$('barcodeInput').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();scan()}});
+$('scanBtn').addEventListener('click',()=>scan());
+$('camBtn').addEventListener('click',toggleCamera);
+$('barcodeInput').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();scan()}});
 $('deviceRows').addEventListener('click',e=>{const b=e.target.closest('[data-delete]');if(b)deleteLog(b.dataset.delete)});
 ['deptFilter','statusFilter','searchInput'].forEach(id=>$(id).addEventListener(id==='searchInput'?'input':'change',render));
 $('clearFilters').addEventListener('click',()=>{$('deptFilter').value='';$('statusFilter').value='all';$('searchInput').value='';render()});
@@ -157,4 +262,5 @@ $('exportMerge').addEventListener('click',exportMerge);$('exportExcel').addEvent
 load();render();$('barcodeInput').focus();
 })();
 </script>
-</body></html>
+</body>
+</html>
