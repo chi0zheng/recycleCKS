@@ -56,10 +56,10 @@ footer{text-align:center;color:#91a0ad;font-size:11px;padding:12px}
 </style>
 </head>
 <body>
-<header><h1>大盤設備回收核對</h1><div class="sub">Equipment Barcode Return Verification · 本機資料管理／雲端即時同步／手機相機掃描</div></header>
+<header><h1>大盤設備回收核對</h1><div class="sub">Equipment Barcode Return Verification · 本機資料管理／Google 試算表同步／手機相機掃描</div></header>
 <div class="wrap">
   <div class="topline">
-    <div><b id="sourceStatus">尚未匯入設備來源資料</b><div class="small" id="sourceMeta">請先匯入設備清冊，或輸入回收批號同步雲端資料。</div></div>
+    <div><b id="sourceStatus">尚未匯入設備來源資料</b><div class="small" id="sourceMeta">請先匯入設備清冊，或連線 Google 試算表讀取資料。</div></div>
     <div class="actions">
       <label class="filebtn" for="sourceFile">匯入設備來源檔</label><input id="sourceFile" type="file" accept=".xlsx,.xls,.csv">
       <label class="filebtn secondary" for="mergeFile">合併他人檢核檔</label><input id="mergeFile" type="file" accept=".json">
@@ -68,15 +68,13 @@ footer{text-align:center;color:#91a0ad;font-size:11px;padding:12px}
     </div>
   </div>
 
-  <!-- 雲端即時同步列 -->
   <div class="cloud-bar">
     <div class="cloud-controls">
-      <span style="font-size:13px;font-weight:700;color:var(--navy)">☁️ 雲端同步</span>
-      <input id="batchCodeInput" placeholder="回收批號 (例: 2026-Q4)" title="輸入相同回收批號的裝置會自動同步">
+      <span style="font-size:13px;font-weight:700;color:var(--navy)">☁️ 試算表同步</span>
       <input id="operatorInput" placeholder="刷讀人姓名/窗口" title="記錄目前操作人員名稱">
-      <button class="secondary" id="connectCloudBtn" type="button" style="padding:7px 12px;font-size:13px">切換／連線</button>
+      <button class="secondary" id="syncNowBtn" type="button" style="padding:7px 12px;font-size:13px">🔄 立即同步</button>
     </div>
-    <div class="cloud-status warn" id="cloudStatus">尚未設定 Firebase（目前為本機單機模式）</div>
+    <div class="cloud-status warn" id="cloudStatus">尚未連線</div>
   </div>
 
   <div class="stats">
@@ -119,42 +117,26 @@ footer{text-align:center;color:#91a0ad;font-size:11px;padding:12px}
     <div class="sectionhead"><h2 style="margin:0">部門回收統計</h2><span class="small">依目前匯入的設備清冊統計</span></div>
     <div class="tablewrap"><table style="min-width:500px"><thead><tr><th>部門</th><th>設備總數</th><th>已收回</th><th>未收回</th><th>回收率</th></tr></thead><tbody id="deptRows"><tr><td colspan="5" class="muted">尚無資料</td></tr></tbody></table></div>
   </section>
-  <div class="note"><b>雲端多人即時同步：</b>在程式碼最下方填入你的 <code>firebaseConfig</code> 後，所有同仁只要在上方輸入相同的「回收批號」（例如 <code>2026-Q4</code>）並填寫「刷讀人」，任一手機或電腦刷讀條碼，其他人的畫面就會即時更新。<br><b>離線與備份機制：</b>本系統同時保留瀏覽器本機快取與 Firestore 離線暫存；若無設定 Firebase 或現場無網路，仍可正常單機使用並透過「匯出共用合併檔（JSON）」或「匯出 Excel」交換與備份資料。</div>
+  <div class="note"><b>Google 試算表即時同步：</b>系統會自動與綁定的 Google Apps Script 試算表同步設備清冊與刷讀紀錄，並保留瀏覽器本機快取作為離線備援。</div>
   <footer>大盤設備回收核對</footer>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-<script type="module">
-import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
-import {
-  getFirestore, doc, setDoc, onSnapshot, enableIndexedDbPersistence
-} from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
+<script>
+(function(){
+'use strict';
 
-// ==========================================
-// 【雲端同步設定區】請將下方替換成你的 Firebase 設定
-// ==========================================
-const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID"
-};
-// ==========================================
+const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbzD_CHGkw8rkikxYnOhOMsAGEj8Kz8xAlvgptzyirOFvk9qVoYNKdBFwPGooDBE-kUM/exec";
 
 const $=id=>document.getElementById(id);
-const STORE='equipmentReturnChecker_v2';
+const STORE='equipmentReturnChecker_gsheet_v1';
 let devices=[], logs=[], sourceInfo={name:'',date:''};
-const GAS_WEB_APP_URL ="https://script.google.com/macros/s/AKfycbzD_CHGkw8rkikxYnOhOMsAGEj8Kz8xAlvgptzyirOFvk9qVoYNKdBFwPGooDBE-kUM/exec";
 let operator=localStorage.getItem('equipmentOperator')||'';
-let batchCode=localStorage.getItem('equipmentBatchCode')||'default';
 let soundEnabled=localStorage.getItem('equipmentSoundEnabled')!=='false';
 let audioCtx=null;
-
-// 相機狀態
 let html5QrCode=null, isCameraOpen=false, lastScannedCode='', lastScannedTime=0;
-
-// 雲端狀態
-let db=null, unsubCloud=null, cloudReady=false, isApplyingRemote=false;
+let isSyncing=false;
 
 function setCloudStatus(text, type='warn'){
   const el=$('cloudStatus');
@@ -163,102 +145,91 @@ function setCloudStatus(text, type='warn'){
   el.className='cloud-status '+type;
 }
 
-function initFirebase(){
-  if(!firebaseConfig.apiKey || firebaseConfig.apiKey==='YOUR_API_KEY'){
-    setCloudStatus('尚未設定 Firebase（目前為本機單機模式）','warn');
-    return;
-  }
-  try{
-    const app=initializeApp(firebaseConfig);
-    db=getFirestore(app);
-    enableIndexedDbPersistence(db).catch(()=>{});
-    cloudReady=true;
-    subscribeBatch(batchCode);
-  }catch(e){
-    setCloudStatus('Firebase 初始化失敗：'+e.message,'warn');
-  }
-}
-
 function mergeLogs(localArr, remoteArr){
   const map=new Map();
   localArr.forEach(l=>map.set(l.logId, {...l}));
   remoteArr.forEach(r=>{
     const cur=map.get(r.logId);
-    if(!cur){
-      map.set(r.logId, {...r});
-    }else if(r.deleted && !cur.deleted){
-      map.set(r.logId, {...cur, ...r});
-    }
+    if(!cur) map.set(r.logId, {...r});
+    else if(r.deleted && !cur.deleted) map.set(r.logId, {...cur, ...r});
   });
   return [...map.values()];
 }
 
-function subscribeBatch(code){
-  if(!cloudReady || !db)return;
-  if(unsubCloud) unsubCloud();
-  const cleanCode=(code||'default').trim()||'default';
-  setCloudStatus('連線中（批號：'+cleanCode+'）...','warn');
-  const ref=doc(db,'equipmentReturnBatches',cleanCode);
-  unsubCloud=onSnapshot(ref,(snap)=>{
-    setCloudStatus('已連線同步｜批號：'+cleanCode,'ok');
-    if(!snap.exists())return;
-    const data=snap.data()||{};
-    isApplyingRemote=true;
-    try{
-      if(Array.isArray(data.devices) && data.devices.length){
-        devices=data.devices;
-      }
-      if(data.sourceInfo && data.sourceInfo.name){
-        sourceInfo=data.sourceInfo;
-      }
-      if(Array.isArray(data.logs)){
-        logs=mergeLogs(logs, data.logs);
-      }
-      saveLocal();
-      render();
-    }finally{
-      isApplyingRemote=false;
-    }
-  },(err)=>{
-    setCloudStatus('雲端同步異常：'+err.message,'warn');
+async function callSheetApi(payload){
+  const res=await fetch(GAS_WEB_APP_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(payload)
   });
+  if(!res.ok) throw new Error('HTTP '+res.status);
+  const data=await res.json();
+  if(!data.ok) throw new Error(data.error || '試算表回應錯誤');
+  return data;
 }
 
-async function pushCloud(){
-  if(!cloudReady || !db || isApplyingRemote)return;
-  const cleanCode=(batchCode||'default').trim()||'default';
+async function syncWithSheet(pushLocalLogs=false){
+  if(!GAS_WEB_APP_URL || isSyncing)return;
+  isSyncing=true;
+  setCloudStatus('同步中...','warn');
   try{
-    const ref=doc(db,'equipmentReturnBatches',cleanCode);
-    await setDoc(ref,{
-      devices,
-      logs,
-      sourceInfo,
-      updatedAt:new Date().toISOString()
-    },{merge:true});
-  }catch(e){
-    setCloudStatus('離線暫存中（網路恢復後自動同步）','warn');
+    const data=await callSheetApi({ action:'sync', logs: pushLocalLogs ? logs : [] });
+    if(Array.isArray(data.devices) && data.devices.length){
+      devices=data.devices;
+      if(!sourceInfo.name) sourceInfo={name:'Google 試算表清冊', date:new Date().toLocaleDateString()};
+    }
+    if(Array.isArray(data.logs)){
+      logs=mergeLogs(logs, data.logs);
+    }
+    saveLocal();
+    render();
+    setCloudStatus('已連線同步（'+new Date().toLocaleTimeString()+'）','ok');
+  }catch(err){
+    setCloudStatus('連線失敗，暫存本機：'+err.message,'warn');
+  }finally{
+    isSyncing=false;
+  }
+}
+
+async function uploadDevicesToSheet(nextDevices, nextSourceInfo){
+  if(!GAS_WEB_APP_URL)return;
+  setCloudStatus('正在上傳清冊...','warn');
+  try{
+    await callSheetApi({ action:'replaceDevices', devices:nextDevices, sourceInfo:nextSourceInfo });
+    setCloudStatus('已同步清冊至試算表','ok');
+  }catch(err){
+    setCloudStatus('清冊上傳失敗：'+err.message,'warn');
+  }
+}
+
+async function pushSingleLogToSheet(entry){
+  if(!GAS_WEB_APP_URL)return;
+  try{
+    const data=await callSheetApi({ action:'upsertLog', log:entry });
+    if(Array.isArray(data.logs)){
+      logs=mergeLogs(logs, data.logs);
+      saveLocal();
+      render();
+    }
+    setCloudStatus('已同步至試算表（'+new Date().toLocaleTimeString()+'）','ok');
+  }catch(err){
+    setCloudStatus('離線暫存中（稍後按立即同步補傳）','warn');
   }
 }
 
 function saveLocal(){
   try{
-    localStorage.setItem(STORE+'_'+batchCode,JSON.stringify({devices,logs,sourceInfo}));
+    localStorage.setItem(STORE,JSON.stringify({devices,logs,sourceInfo}));
     localStorage.setItem('equipmentOperator',operator);
-    localStorage.setItem('equipmentBatchCode',batchCode);
     localStorage.setItem('equipmentSoundEnabled',String(soundEnabled));
   }catch(e){
     alert('本機儲存空間不足，請先匯出合併檔備份。');
   }
 }
 
-function save(){
-  saveLocal();
-  pushCloud();
-}
-
 function load(){
   try{
-    const raw=localStorage.getItem(STORE+'_'+batchCode) || localStorage.getItem('equipmentReturnChecker_v1') || '{}';
+    const raw=localStorage.getItem(STORE) || localStorage.getItem('equipmentReturnChecker_v2') || localStorage.getItem('equipmentReturnChecker_v1') || '{}';
     const d=JSON.parse(raw);
     devices=Array.isArray(d.devices)?d.devices:[];
     logs=Array.isArray(d.logs)?d.logs:[];
@@ -286,10 +257,37 @@ function parseRows(rows){
 function readFile(file,callback){
   const reader=new FileReader();
   reader.onerror=()=>alert('讀取檔案失敗。');
-  if(/\.csv$/i.test(file.name)){reader.onload=()=>{let text=reader.result;let lines=text.replace(/^﻿/,'').split(/
-?
-/).filter(x=>x.trim());const delimiter=(lines[0].match(/;/g)||[]).length>(lines[0].match(/,/g)||[]).length?';':',';const rows=lines.map(line=>{let out=[],v='',q=false;for(let i=0;i<line.length;i++){let c=line[i];if(c==='"'&&line[i+1]==='"'&&q){v+='"';i++}else if(c==='"')q=!q;else if(c===delimiter&&!q){out.push(v);v=''}else v+=c}out.push(v);return out});callback(rows)};reader.readAsText(file,'UTF-8')}
-  else {reader.onload=()=>{if(!window.XLSX){alert('Excel 匯入需要網路載入試算表元件。也可先將來源檔另存為 CSV 再匯入。');return}try{const wb=XLSX.read(reader.result,{type:'array'});const ws=wb.Sheets[wb.SheetNames[0]];callback(XLSX.utils.sheet_to_json(ws,{header:1,defval:''}))}catch(e){alert('無法解析 Excel：'+e.message)}};reader.readAsArrayBuffer(file)}
+  if(/\.csv$/i.test(file.name)){
+    reader.onload=()=>{
+      const text=reader.result;
+      const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(x=>x.trim());
+      const delimiter=(lines[0].match(/;/g)||[]).length>(lines[0].match(/,/g)||[]).length?';':',';
+      const rows=lines.map(line=>{
+        let out=[],v='',q=false;
+        for(let i=0;i<line.length;i++){
+          let c=line[i];
+          if(c==='"'&&line[i+1]==='"'&&q){v+='"';i++}
+          else if(c==='"')q=!q;
+          else if(c===delimiter&&!q){out.push(v);v=''}
+          else v+=c;
+        }
+        out.push(v);
+        return out;
+      });
+      callback(rows);
+    };
+    reader.readAsText(file,'UTF-8');
+  }else{
+    reader.onload=()=>{
+      if(!window.XLSX){alert('Excel 匯入需要網路載入試算表元件。也可先將來源檔另存為 CSV 再匯入。');return}
+      try{
+        const wb=XLSX.read(reader.result,{type:'array'});
+        const ws=wb.Sheets[wb.SheetNames[0]];
+        callback(XLSX.utils.sheet_to_json(ws,{header:1,defval:''}));
+      }catch(e){alert('無法解析 Excel：'+e.message)}
+    };
+    reader.readAsArrayBuffer(file);
+  }
 }
 
 function getAudioContext(){
@@ -345,6 +343,7 @@ function showResult(type,title,device,extra=''){
   const el=$('scanResult');el.className='result '+type;
   el.innerHTML='<strong>'+esc(title)+'</strong>'+(device?'<div class="resultgrid"><span>設備編號：<b>'+esc(device.id)+'</b></span><span>設備種類：'+esc(device.kind)+'</span><span>部門：'+esc(device.dept)+'</span></div>':'')+(extra?'<div style="margin-top:7px;font-size:13px">'+esc(extra)+'</div>':'');
 }
+
 function scan(customCode, scanSource='本機刷讀'){
   const raw = (typeof customCode === 'string' ? customCode : $('barcodeInput').value).trim();
   if(!raw)return;
@@ -355,7 +354,8 @@ function scan(customCode, scanSource='本機刷讀'){
     const who=(operator||'未設定').trim()||'未設定';
     const entry={logId:'L'+Date.now().toString(36)+Math.random().toString(36).slice(2,7),deviceId:d.id,kind:d.kind,dept:d.dept,time:new Date().toISOString(),operator:who,source:scanSource,deleted:false};
     logs.push(entry);
-    save();
+    saveLocal();
+    pushSingleLogToSheet(entry);
     play('ok');
     showResult('good','收回成功！',d,'刷讀時間：'+new Date(entry.time).toLocaleString()+'｜刷讀人：'+who+'（'+scanSource+'）');
   }
@@ -431,7 +431,7 @@ function render(){
   const returned=devices.filter(d=>isReturned(d.id)).length,total=devices.length;
   $('totalNum').textContent=total;$('returnedNum').textContent=returned;$('pendingNum').textContent=total-returned;$('rateNum').textContent=(total?Math.round(returned/total*100):0)+'%';
   $('sourceStatus').textContent=total?'已載入 '+total+' 筆設備資料':'尚未匯入設備來源資料';
-  $('sourceMeta').textContent=sourceInfo.name?(sourceInfo.name+'｜資料日期：'+sourceInfo.date):'請先匯入設備清冊，或輸入回收批號同步雲端資料。';
+  $('sourceMeta').textContent=sourceInfo.name?(sourceInfo.name+'｜資料日期：'+sourceInfo.date):'請先匯入設備清冊，或連線 Google 試算表讀取資料。';
   const depts=[...new Set(devices.map(d=>d.dept||'未設定部門'))].sort();const sel=$('deptFilter'),old=sel.value;sel.innerHTML='<option value="">全部部門</option>'+depts.map(d=>'<option>'+esc(d)+'</option>').join('');if(depts.includes(old))sel.value=old;
   const q=norm($('searchInput').value),dept=sel.value,status=$('statusFilter').value;
   const filtered=devices.filter(d=>(!dept||d.dept===dept)&&(!q||[d.id,d.kind,d.dept].some(v=>norm(v).includes(q)))&&(status==='all'||(status==='returned'?isReturned(d.id):!isReturned(d.id))));
@@ -447,30 +447,33 @@ function deleteLog(id){
   if(!confirm('確定刪除此筆刷讀紀錄？刪除後設備將恢復為未收回（若無其他有效刷讀紀錄）。'))return;
   l.deleted=true;
   l.deletedAt=new Date().toISOString();
-  save();
+  saveLocal();
+  pushSingleLogToSheet(l);
   render();
   showResult('warn','已刪除刷讀紀錄',null,'設備 '+l.deviceId+' 的此筆紀錄已標記刪除。');
 }
 
 function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-function exportMerge(){const pkg={format:'equipment-return-merge',version:1,exportedAt:new Date().toISOString(),batchCode,sourceInfo,devices,logs};download(new Blob([JSON.stringify(pkg,null,2)],{type:'application/json;charset=utf-8'}),'設備回收合併檔_'+batchCode+'_'+new Date().toISOString().slice(0,10)+'.json')}
+function exportMerge(){const pkg={format:'equipment-return-merge',version:1,exportedAt:new Date().toISOString(),sourceInfo,devices,logs};download(new Blob([JSON.stringify(pkg,null,2)],{type:'application/json;charset=utf-8'}),'設備回收合併檔_'+new Date().toISOString().slice(0,10)+'.json')}
 function exportExcel(){if(!devices.length){alert('請先匯入設備來源資料。');return}
   const detail=devices.map(d=>{const l=latest(d.id);return {'設備編號':d.id,'設備種類':d.kind,'部門':d.dept,'回收狀態':isReturned(d.id)?'已收回':'未收回','最近刷讀時間':l?new Date(l.time).toLocaleString():'','刷讀人／來源':l?l.operator+'／'+l.source:''}});
   const history=logs.map(l=>({'設備編號':l.deviceId,'設備種類':l.kind,'部門':l.dept,'刷讀時間':new Date(l.time).toLocaleString(),'刷讀人':l.operator,'來源':l.source,'是否已刪除':l.deleted?'是':'否'}));
   const depts=[...new Set(devices.map(d=>d.dept))].map(dept=>{const a=devices.filter(d=>d.dept===dept),r=a.filter(d=>isReturned(d.id)).length;return {'部門':dept,'設備總數':a.length,'已收回':r,'未收回':a.length-r,'回收率':(a.length?r/a.length:0)}});
-  if(window.XLSX){const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(detail),'設備回收明細');XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(depts),'部門統計');XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(history),'刷讀紀錄');XLSX.writeFile(wb,'設備回收檢核_'+batchCode+'_'+new Date().toISOString().slice(0,10)+'.xlsx')}
+  if(window.XLSX){const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(detail),'設備回收明細');XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(depts),'部門統計');XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(history),'刷讀紀錄');XLSX.writeFile(wb,'設備回收檢核_'+new Date().toISOString().slice(0,10)+'.xlsx')}
   else {const rows=[Object.keys(detail[0]),...detail.map(x=>Object.values(x))];const csv='\uFEFF'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');download(new Blob([csv],{type:'text/csv;charset=utf-8'}),'設備回收明細.csv');alert('目前無法載入 Excel 元件，已改為匯出 CSV。')}
 }
 
 $('sourceFile').addEventListener('change',e=>{
   const f=e.target.files[0];if(!f)return;
-  readFile(f,rows=>{
+  readFile(f,async rows=>{
     try{
       const next=parseRows(rows);
-      if(devices.length&&!confirm('匯入新來源清冊將以新清冊取代目前設備清單（並同步至目前雲端批號），但保留既有刷讀紀錄。是否繼續？'))return;
+      if(devices.length&&!confirm('匯入新來源清冊將以新清冊取代目前設備清單（並同步更新 Google 試算表清冊），但保留既有刷讀紀錄。是否繼續？'))return;
       devices=next;
       sourceInfo={name:f.name,date:f.lastModified?new Date(f.lastModified).toLocaleDateString()+'（檔案修改日期）':new Date().toLocaleDateString()+'（匯入日期）'};
-      save();render();
+      saveLocal();
+      render();
+      await uploadDevicesToSheet(devices, sourceInfo);
       alert('匯入成功，共 '+devices.length+' 筆設備。');
     }catch(err){alert(err.message)}
     e.target.value='';
@@ -480,7 +483,7 @@ $('sourceFile').addEventListener('change',e=>{
 $('mergeFile').addEventListener('change',e=>{
   const f=e.target.files[0];if(!f)return;
   const r=new FileReader();
-  r.onload=()=>{
+  r.onload=async ()=>{
     try{
       const pkg=JSON.parse(r.result);
       if(pkg.format!=='equipment-return-merge'||!Array.isArray(pkg.logs)||!Array.isArray(pkg.devices))throw Error('不是本系統匯出的有效合併檔。');
@@ -489,7 +492,8 @@ $('mergeFile').addEventListener('change',e=>{
       const known=new Set(logs.map(l=>l.logId));let added=0;
       pkg.logs.forEach(l=>{if(!known.has(l.logId)){logs.push(l);added++}});
       sourceInfo=sourceInfo.name?sourceInfo:(pkg.sourceInfo||sourceInfo);
-      save();render();
+      saveLocal();render();
+      await syncWithSheet(true);
       alert('合併完成！新增 '+added+' 筆刷讀紀錄。設備清單共 '+devices.length+' 筆。');
     }catch(err){alert('合併失敗：'+err.message)}
     e.target.value='';
@@ -497,19 +501,9 @@ $('mergeFile').addEventListener('change',e=>{
   r.readAsText(f,'UTF-8');
 });
 
-$('batchCodeInput').value=batchCode;
 $('operatorInput').value=operator;
 $('operatorInput').addEventListener('input',e=>{operator=e.target.value;saveLocal()});
-$('connectCloudBtn').addEventListener('click',()=>{
-  const nextBatch=($('batchCodeInput').value||'default').trim()||'default';
-  operator=($('operatorInput').value||'').trim();
-  batchCode=nextBatch;
-  load();
-  saveLocal();
-  render();
-  if(cloudReady) subscribeBatch(batchCode);
-  else alert('已切換至回收批號「'+batchCode+'」與刷讀人「'+(operator||'未設定')+'」。\n若需多人即時同步，請在程式碼上方填入 Firebase 設定。');
-});
+$('syncNowBtn').addEventListener('click',()=>syncWithSheet(true));
 
 $('scanBtn').addEventListener('click',()=>{getAudioContext();scan()});
 $('camBtn').addEventListener('click',toggleCamera);
@@ -532,8 +526,12 @@ $('exportExcel').addEventListener('click',exportExcel);
 load();
 updateSoundButton();
 render();
-initFirebase();
+if(GAS_WEB_APP_URL){
+  syncWithSheet(true);
+  setInterval(()=>syncWithSheet(false), 4000);
+}
 $('barcodeInput').focus();
+})();
 </script>
 </body>
 </html>
